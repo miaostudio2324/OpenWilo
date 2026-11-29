@@ -94,6 +94,10 @@ public struct Network: Codable, Identifiable, Equatable, Sendable {
     public var channelOrder: Int { channel ?? 999 }
     public var widthOrder: Int { width ?? 0 }
 
+    public var advertisedRoamingModes: String? {
+        WiFiElements.decode(elements).advertisedRoamingModes
+    }
+
     public var span: ChannelSpan? {
         guard let channel, let primary = band.frequency(channel: channel), let width,
               [20, 40, 80, 160, 320].contains(width) else { return nil }
@@ -120,7 +124,9 @@ public struct WiFiElement: Identifiable, Sendable {
         case (11, _): return "BSS Load"
         case (45, _): return "HT Capabilities"
         case (48, _): return "RSN"
+        case (54, _): return "Mobility Domain"
         case (61, _): return "HT Operation"
+        case (70, _): return "RM Enabled Capabilities"
         case (71, _): return "Multiple BSSID"
         case (127, _): return "Extended Capabilities"
         case (191, _): return "VHT Capabilities"
@@ -159,6 +165,26 @@ public struct WiFiElements: Sendable {
 
     public var bssLoad: (stations: Int, utilization: Double)? {
         items.first { $0.number == 11 }?.bssLoad
+    }
+
+    public var advertisedRoamingModes: String? {
+        var modes: [String] = []
+        // RM Enabled Capabilities is a five-byte bitmap.
+        if let rrm = element(70), rrm.count == 5, rrm.contains(where: { $0 != 0 }) {
+            modes.append("k")
+        }
+        // BSS Transition is bit 19 of Extended Capabilities.
+        if let extended = element(127), extended.count >= 3, extended[2] & 0x08 != 0 {
+            modes.append("v")
+        }
+        let akms = element(48).map {
+            Self.authenticationSuites($0, start: 0, oui: [0x00, 0x0f, 0xac])
+        } ?? []
+        let ftSuites: Set<UInt8> = [3, 4, 9, 13, 16, 17, 25]
+        if element(54)?.count == 3 || !akms.isDisjoint(with: ftSuites) {
+            modes.append("r")
+        }
+        return modes.isEmpty ? nil : modes.joined(separator: " ")
     }
 
     public var advertisedPersonalSecurity: String? {

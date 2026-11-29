@@ -21,6 +21,7 @@ Example views from a fictional scan with 29 access points, including 14 on 2.4 G
 - **Channel charts** for 2.4, 5, and 6 GHz, with adaptive RSSI axes, labels, and consistent colors per SSID. The overview shows the 6 GHz chart when matching results are available.
 - **Live scanning and signal history.** Start or stop scanning with one button. OpenWilo waits two seconds after each scan completes before starting the next.
 - **Access point inspection.** Search and filter results, hide selected access points from the charts, compare multiple access points, and view decoded fields and raw bytes for supported 802.11 information elements.
+- **Roaming capabilities.** See the 802.11k/v/r capabilities advertised by each access point. Charts hide access points without an SSID by default. Select one in the list and click **Show** to display it.
 - **Current connection details.** See the transmit link rate, active Wi-Fi standard, channel width, signal, noise, and SNR when macOS provides them.
 - **Local sessions.** Save and reopen JSON sessions with signal history and notes. Export the filtered list or selection to CSV.
 

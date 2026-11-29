@@ -87,6 +87,24 @@ struct CoreTests {
         #expect(WiFiElements.decode(Data(rsn([2, 4]).dropLast())).advertisedPersonalSecurity == nil)
     }
 
+    @Test func identifiesOnlyAdvertisedRoamingModes() {
+        let k: [UInt8] = [70, 5, 2, 0, 0, 0, 0]
+        let v: [UInt8] = [127, 3, 0, 0, 8]
+        let domain: [UInt8] = [54, 3, 0x21, 0x43, 0]
+        let rsnPSK: [UInt8] = [48, 18, 1, 0, 0, 15, 172, 4, 1, 0, 0, 15, 172, 4,
+                               1, 0, 0, 15, 172, 2]
+        let rsnFT = Array(rsnPSK.dropLast()) + [4]
+
+        #expect(Network.fixture(elements: Data(k + v + domain)).advertisedRoamingModes == "k v r")
+        #expect(Network.fixture(elements: Data(k)).advertisedRoamingModes == "k")
+        #expect(Network.fixture(elements: Data(v)).advertisedRoamingModes == "v")
+        #expect(Network.fixture(elements: Data(rsnFT)).advertisedRoamingModes == "r")
+        #expect(Network.fixture(elements: Data(rsnPSK)).advertisedRoamingModes == nil)
+        #expect(Network.fixture(elements: Data(v.dropLast())).advertisedRoamingModes == nil)
+        #expect(Network.fixture(elements: Data([70, 5, 0, 0, 0, 0, 0, 127, 3, 0, 0, 4])).advertisedRoamingModes == nil)
+        #expect(Network.fixture().advertisedRoamingModes == nil)
+    }
+
     @Test func sessionRoundTripsAndRejectsDuplicateIDs() throws {
         let network = Network.fixture()
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -122,3 +122,5 @@
 "厂商 OUI：%@" = "Vendor OUI: %@";
 "运行带宽：%ld MHz" = "Operating width: %ld MHz";
 "中心频率段 0 / 1：%d / %d" = "Center frequency segments 0 / 1: %d / %d";
+"漫游" = "Roaming";
+"接入点在扫描中广播的 802.11 漫游能力" = "802.11 roaming capabilities advertised by this access point";

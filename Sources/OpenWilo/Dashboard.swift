@@ -30,8 +30,8 @@ struct Dashboard: View {
             (primaryChannel.isEmpty || network.channel.map(String.init) == primaryChannel) &&
             (minRSSI == -100 || network.rssiOrder >= minRSSI)
         }.sorted { first, second in
-            let firstHidden = workspace.hiddenFromCharts.contains(first.id)
-            let secondHidden = workspace.hiddenFromCharts.contains(second.id)
+            let firstHidden = workspace.isHiddenFromCharts(first)
+            let secondHidden = workspace.isHiddenFromCharts(second)
             if firstHidden != secondHidden { return secondHidden }
             for ordering in sort {
                 let result = ordering.compare(first, second)
@@ -52,8 +52,8 @@ struct Dashboard: View {
                 Divider()
                 VStack(spacing: 14) {
                     if let message = workspace.message { statusBanner(message) }
-                    overview(rows.filter { !workspace.hiddenFromCharts.contains($0.id) })
-                    results(rows, selectedIDs: Set(selected.map(\.id)))
+                    overview(rows.filter { !workspace.isHiddenFromCharts($0) })
+                    results(rows, selected: selected)
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -248,8 +248,10 @@ struct Dashboard: View {
         return Band.plotted.filter { $0 != .six || hasSixGHz }
     }
 
-    private func results(_ rows: [Network], selectedIDs: Set<String>) -> some View {
-        let selectedCount = selectedIDs.count
+    private func results(_ rows: [Network], selected: [Network]) -> some View {
+        let selectedCount = selected.count
+        let canHide = selected.contains { !workspace.isHiddenFromCharts($0) }
+        let canShow = selected.contains(where: workspace.isHiddenFromCharts)
         return VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 9) {
                 Text(L10n.text("接入点")).font(.title3.weight(.semibold))
@@ -269,14 +271,14 @@ struct Dashboard: View {
                 .disabled(selectedCount < 2)
                 .help(L10n.text("按住 Command 键选择两个或更多网络"))
                 Button(L10n.text("隐藏"), systemImage: "eye.slash") {
-                    workspace.hiddenFromCharts.formUnion(selectedIDs)
+                    workspace.setHiddenFromCharts(true, for: selected)
                 }
-                .disabled(selectedIDs.isSubset(of: workspace.hiddenFromCharts))
+                .disabled(!canHide)
                 .help(L10n.text("从图表隐藏所选接入点"))
                 Button(L10n.text("显示"), systemImage: "eye") {
-                    workspace.hiddenFromCharts.subtract(selectedIDs)
+                    workspace.setHiddenFromCharts(false, for: selected)
                 }
-                .disabled(selectedIDs.isDisjoint(with: workspace.hiddenFromCharts))
+                .disabled(!canShow)
                 .help(L10n.text("在图表中显示所选接入点"))
             }
             .padding(.horizontal, 14)
@@ -290,47 +292,8 @@ struct Dashboard: View {
                 )
                 .frame(maxHeight: .infinity)
             } else {
-                Table(rows, selection: $workspace.selected, sortOrder: $sort) {
-                    TableColumn(L10n.text("网络 / SSID"), value: \.name) { network in
-                        networkCell(network) {
-                            HStack(spacing: 7) {
-                                let hidden = workspace.hiddenFromCharts.contains(network.id)
-                                Image(systemName: hidden ? "eye.slash" : (network.connected ? "checkmark.circle.fill" : "circle.fill"))
-                                    .font(.system(size: hidden || network.connected ? 12 : 6))
-                                    .foregroundStyle(workspace.ssidColors.color(for: network.ssid, scheme: scheme))
-                                    .frame(width: 12)
-                                    .accessibilityLabel(hidden ? L10n.text("图表已隐藏") : (network.connected ? L10n.text("当前连接") : L10n.text("可见")))
-                                Text(network.name)
-                                    .fontWeight(network.connected ? .semibold : .regular)
-                                    .lineLimit(1)
-                            }
-                        }
-                    }.width(min: 117, ideal: 160)
-                    TableColumn("BSSID") { network in
-                        networkCell(network) { Text(network.bssid ?? "—").font(.caption.monospaced()) }
-                    }.width(min: 115, ideal: 130)
-                    TableColumn(L10n.text("频段")) { network in
-                        networkCell(network) { Text(L10n.networkValue(network.band.rawValue)).foregroundStyle(network.band.tint) }
-                    }.width(min: 52, ideal: 62)
-                    TableColumn(L10n.text("主信道"), value: \.channelOrder) { network in
-                        networkCell(network) { Text(number(network.channel)) }
-                    }.width(min: 46, ideal: 52)
-                    TableColumn("RSSI", value: \.rssiOrder) { network in
-                        networkCell(network) {
-                            HStack(spacing: 6) {
-                                Text(number(network.latest?.rssi)).monospacedDigit()
-                                if let rssi = network.latest?.rssi { SignalBars(rssi: rssi) }
-                            }
-                        }
-                    }.width(min: 59, ideal: 75)
-                    TableColumn(L10n.text("带宽"), value: \.widthOrder) { network in
-                        networkCell(network) { Text(number(network.width, " MHz")) }
-                    }.width(min: 52, ideal: 64)
-                    TableColumn(L10n.text("安全"), value: \.security) { network in
-                        networkCell(network) { Text(L10n.networkValue(network.security)) }
-                    }.width(min: 85, ideal: 120)
-                }
-                .tableStyle(.inset(alternatesRowBackgrounds: true))
+                networkTable(rows)
+                    .tableStyle(.inset(alternatesRowBackgrounds: true))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -339,8 +302,73 @@ struct Dashboard: View {
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary).allowsHitTesting(false) }
     }
 
+    @ViewBuilder
+    private func networkTable(_ rows: [Network]) -> some View {
+        let roaming = Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+            row.advertisedRoamingModes.map { (row.id, $0) }
+        })
+        if roaming.isEmpty {
+            Table(rows, selection: $workspace.selected, sortOrder: $sort) { networkColumns }
+        } else {
+            Table(rows, selection: $workspace.selected, sortOrder: $sort) {
+                networkColumns
+                TableColumn(L10n.text("漫游")) { network in
+                    if let modes = roaming[network.id] {
+                        networkCell(network) {
+                            Text(modes)
+                                .font(.callout.monospaced())
+                                .help(L10n.text("接入点在扫描中广播的 802.11 漫游能力"))
+                        }
+                    }
+                }.width(min: 47, ideal: 65)
+            }
+        }
+    }
+
+    @TableColumnBuilder<Network, KeyPathComparator<Network>>
+    private var networkColumns: some TableColumnContent<Network, KeyPathComparator<Network>> {
+        TableColumn(L10n.text("网络 / SSID"), value: \.name) { network in
+            networkCell(network) {
+                HStack(spacing: 7) {
+                    let hidden = workspace.isHiddenFromCharts(network)
+                    Image(systemName: hidden ? "eye.slash" : (network.connected ? "checkmark.circle.fill" : "circle.fill"))
+                        .font(.system(size: hidden || network.connected ? 12 : 6))
+                        .foregroundStyle(workspace.ssidColors.color(for: network.ssid, scheme: scheme))
+                        .frame(width: 12)
+                        .accessibilityLabel(hidden ? L10n.text("图表已隐藏") : (network.connected ? L10n.text("当前连接") : L10n.text("可见")))
+                    Text(network.name)
+                        .fontWeight(network.connected ? .semibold : .regular)
+                        .lineLimit(1)
+                }
+            }
+        }.width(min: 117, ideal: 160)
+        TableColumn("BSSID") { network in
+            networkCell(network) { Text(network.bssid ?? "—").font(.caption.monospaced()) }
+        }.width(min: 115, ideal: 130)
+        TableColumn(L10n.text("频段")) { network in
+            networkCell(network) { Text(L10n.networkValue(network.band.rawValue)).foregroundStyle(network.band.tint) }
+        }.width(min: 52, ideal: 62)
+        TableColumn(L10n.text("主信道"), value: \.channelOrder) { network in
+            networkCell(network) { Text(number(network.channel)) }
+        }.width(min: 46, ideal: 52)
+        TableColumn("RSSI", value: \.rssiOrder) { network in
+            networkCell(network) {
+                HStack(spacing: 6) {
+                    Text(number(network.latest?.rssi)).monospacedDigit()
+                    if let rssi = network.latest?.rssi { SignalBars(rssi: rssi) }
+                }
+            }
+        }.width(min: 59, ideal: 75)
+        TableColumn(L10n.text("带宽"), value: \.widthOrder) { network in
+            networkCell(network) { Text(number(network.width, " MHz")) }
+        }.width(min: 52, ideal: 64)
+        TableColumn(L10n.text("安全"), value: \.security) { network in
+            networkCell(network) { Text(L10n.networkValue(network.security)) }
+        }.width(min: 85, ideal: 120)
+    }
+
     private func networkCell<Content: View>(_ network: Network, @ViewBuilder content: () -> Content) -> some View {
-        let hidden = workspace.hiddenFromCharts.contains(network.id)
+        let hidden = workspace.isHiddenFromCharts(network)
         return content().grayscale(hidden ? 1 : 0).opacity(hidden ? 0.52 : 1)
     }
 

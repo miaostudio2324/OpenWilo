@@ -22,7 +22,7 @@ final class Workspace: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var message: String?
     @Published var band: Band?
     @Published var selected: Set<String> = []
-    @Published var hiddenFromCharts: Set<String> = []
+    @Published private var chartHiddenOverrides: [String: Bool] = [:]
     @Published private(set) var connection: LiveConnection?
     private(set) var ssidColors = SSIDColors()
 
@@ -42,7 +42,6 @@ final class Workspace: NSObject, ObservableObject, CLLocationManagerDelegate {
     func startScanning() {
         guard !busy, loopID == nil, !permissionPending else { return }
         if source == .file {
-            hiddenFromCharts.removeAll()
             resetResults()
         }
         source = .live
@@ -128,7 +127,7 @@ final class Workspace: NSObject, ObservableObject, CLLocationManagerDelegate {
                 }
                 return entry
             }
-            hiddenFromCharts = hiddenFromCharts.filter { history[$0] != nil || unique[$0] != nil }
+            chartHiddenOverrides = chartHiddenOverrides.filter { history[$0.key] != nil || unique[$0.key] != nil }
             setNetworks(updated)
             selected.formIntersection(updated.map(\.id))
             if !updated.isEmpty && updated.allSatisfy({ $0.bssid == nil }) {
@@ -168,7 +167,6 @@ final class Workspace: NSObject, ObservableObject, CLLocationManagerDelegate {
             stop()
             resetResults()
             source = .file
-            hiddenFromCharts.removeAll()
             setNetworks(session.networks)
             lastScan = session.date
         } catch {
@@ -197,12 +195,25 @@ final class Workspace: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
+    func isHiddenFromCharts(_ network: Network) -> Bool {
+        chartHiddenOverrides[network.id] ?? (network.ssid?.isEmpty != false)
+    }
+
+    func setHiddenFromCharts(_ hidden: Bool, for networks: [Network]) {
+        var overrides = chartHiddenOverrides
+        for network in networks {
+            overrides[network.id] = hidden
+        }
+        chartHiddenOverrides = overrides
+    }
+
     private func setNetworks(_ rows: [Network]) {
         ssidColors.observe(rows)
         networks = rows
     }
 
     private func resetResults() {
+        chartHiddenOverrides.removeAll()
         networks = []
         history = [:]
         connection = nil
